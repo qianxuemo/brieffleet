@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BriefFleet — Multi-Agent Client Brief Operations</title>
+<style>
+:root{--bg:#0e1116;--card:#171c24;--line:#262e3a;--ink:#e8ecf2;--dim:#9aa7b8;--acc:#ffb454;--ok:#57d38c;--warn:#ff7a7a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:34px;margin:0}h1 span{color:var(--acc)}.sub{color:var(--dim);margin:6px 0 24px}
+textarea{width:100%;min-height:110px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:14px;font:inherit}
+button{background:var(--acc);border:0;border-radius:10px;padding:11px 22px;font:600 16px system-ui;cursor:pointer;margin:14px 10px 0 0}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 12px}
+.trace div{padding:8px 0;border-bottom:1px dashed var(--line);opacity:0;transform:translateY(4px);transition:.35s}
+.trace div.on{opacity:1;transform:none}.trace b{color:var(--acc)}.trace small{color:var(--dim)}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:1px 9px;font-size:12px;margin-right:6px;color:var(--dim)}
+.p0{color:var(--warn);border-color:var(--warn)}li{margin:6px 0}pre{white-space:pre-wrap;background:#0a0d11;border-radius:10px;padding:14px;font-size:13px}
+</style></head><body><div class="wrap">
+<h1>Brief<span>Fleet</span></h1>
+<p class="sub">Six agents turn a vague client brief into a scoped, risk-checked, approval-gated confirmation pack. Nothing ships to the client until a human approves.</p>
+<textarea id="brief">We must build an online booking page for our studio. Customers pay with WeChat payment. The homepage design should feel warm and minimal. We need a dashboard with booking reports. Optional: a loyalty points feature later.</textarea>
+<button id="run">Run the fleet</button>
+<button id="approve" class="ghost" disabled>Approve &amp; export</button>
+<div class="grid">
+  <section class="card"><h2>Agent trace</h2><div class="trace" id="trace"><p style="color:var(--dim)">Press run — each agent reports in as it finishes.</p></div></section>
+  <section class="card"><h2>Scope board</h2><div id="board"><p style="color:var(--dim)">—</p></div></section>
+  <section class="card"><h2>Risk &amp; open questions</h2><div id="risk"><p style="color:var(--dim)">—</p></div></section>
+  <section class="card"><h2>Plan &amp; estimate</h2><div id="plan"><p style="color:var(--dim)">—</p></div></section>
+</div>
+<section class="card" style="margin-top:16px"><h2>Confirmation pack (approval-gated)</h2><pre id="pack">Awaiting run…</pre></section>
+</div>
+<script type="module">
+import { Orchestrator, CATEGORIES } from "./src/agents.js";
+const $ = id => document.getElementById(id);
+let last = null;
+$("run").onclick = () => {
+  const traceEl = $("trace"); traceEl.innerHTML = "";
+  const entries = [];
+  const orch = new Orchestrator({ onTrace: e => entries.push(e) });
+  try { last = orch.run($("brief").value); }
+  catch (e) { traceEl.innerHTML = `<div class="on"><b>Stopped</b> — ${e.message}</div>`; return; }
+  entries.forEach((e, i) => {
+    const d = document.createElement("div");
+    d.innerHTML = `<b>${e.agent}</b> <small>${e.state} · ${e.ms}ms</small><br>${e.summary}`;
+    traceEl.appendChild(d);
+    setTimeout(() => d.classList.add("on"), 260 * i);
+  });
+  $("board").innerHTML = CATEGORIES.map(c => {
+    const items = last.scope.items.filter(i => i.category === c);
+    return items.length ? `<p><span class="tag">${c}</span></p><ul>${items.map(i =>
+      `<li><span class="tag ${i.priority === "P0" ? "p0" : ""}">${i.priority}</span>${i.text}</li>`).join("")}</ul>` : "";
+  }).join("");
+  $("risk").innerHTML =
+    `<ul>${last.risk.missing.map(m => `<li>Missing <b>${m.field}</b> — ${m.question}</li>`).join("")}</ul>` +
+    (last.risk.flags.length ? `<ul>${last.risk.flags.map(f => `<li>⚠ ${f}</li>`).join("")}</ul>` : "");
+  $("plan").innerHTML = `<ul>${last.plan.milestones.map(m =>
+    `<li><b>${m.name}</b> (${m.items.length} items)<br><small style="color:var(--dim)">Acceptance: ${m.acceptance}</small></li>`).join("")}</ul>
+    <p>Estimate: <b>${last.plan.quote.low}–${last.plan.quote.high} ${last.plan.quote.currency}</b></p>`;
+  $("pack").textContent = "⏸ Awaiting human approval — the Export agent refuses to release the pack before you approve.";
+  $("approve").disabled = false;
+  localStorage.setItem("brieffleet:last", JSON.stringify({ at: Date.now(), items: last.scope.items.length }));
+};
+$("approve").onclick = () => {
+  const r = new Orchestrator().run($("brief").value, { approved: true });
+  $("pack").textContent = r.pack.markdown;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([r.pack.markdown], { type: "text/markdown" }));
+  a.download = "brief-confirmation.md"; a.click();
+};
+</script></body></html>
